@@ -3,3 +3,4 @@ __pycache__/
 *.pkl
 *.egg-info/
 TODO.md
+.prettierignore
