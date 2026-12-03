@@ -234,3 +234,19 @@ def compare_oos(pmmh_results_basic, pmmh_results_semi, y_full, x_full, T_train, 
         "Ljung-Box Test (Squared Residuals) p-value": [ljungbox_sq_basic["lb_pvalue"].values[-1], ljungbox_sq_semi["lb_pvalue"].values[-1]],
     })
     return results
+
+
+def residual_diagnostics(pmmh_results, y_full, T_train, rng=None, lags=[5, 10, 20]):
+    out = predictive_outputs(pmmh_results, y_full, None, T_train, rng=rng)
+    res = {}
+    for name, pit in [("train", out["pit_train"]), ("test", out["pit_test"])]:
+        z = norm.ppf(np.clip(pit, 1e-6, 1 - 1e-6))
+        res[name] = {
+            "mean_z": z.mean(),
+            "var_z": z.var(),          # should be ~1
+            "kurtosis_z": pd.Series(z).kurt(),   # should be ~0
+            "LB_z2": acorr_ljungbox(z**2, lags=lags)["lb_pvalue"].values,
+            "LB_abs_z": acorr_ljungbox(np.abs(z), lags=lags)["lb_pvalue"].values,
+            "LB_z2_winsor": acorr_ljungbox(np.clip(z, -3, 3)**2, lags=lags)["lb_pvalue"].values,
+        }
+    return res
