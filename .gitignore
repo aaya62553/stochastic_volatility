@@ -3,3 +3,5 @@ __pycache__/
 *.pkl
 *.egg-info/
 .venv
+TODO.md
+.prettierignore
