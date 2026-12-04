@@ -2,5 +2,6 @@ __pycache__/
 .vscode/
 *.pkl
 *.egg-info/
+.venv
 TODO.md
 .prettierignore
