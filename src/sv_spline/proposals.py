@@ -1,6 +1,8 @@
-from abc import ABC, abstractmethod
-from .spline import K_decomp
+﻿from abc import ABC, abstractmethod
 import numpy as np
+
+from .spline import K_decomp
+
 
 class Proposal(ABC):
     def __init__(self, keys):
@@ -19,37 +21,41 @@ class Proposal(ABC):
         """
         pass
 
+
 class RandomWalk(Proposal):
     def __init__(self, keys, scale):
         super().__init__(keys)
         self.scale = scale
+        self._scale_arr = np.array([scale[k] for k in keys], dtype=np.float64)
 
     def propose(self, params, rng):
         candidate = params.copy()
-        for key in self.keys:
-            candidate[key] = params[key] + rng.normal(0, self.scale[key])
+        noise = rng.normal(0.0, 1.0, size=len(self.keys)) * self._scale_arr
+        for idx, key in enumerate(self.keys):
+            candidate[key] = params[key] + float(noise[idx])
         return candidate
+
 
 class GProposal(Proposal):
     def __init__(self, K, kernel_width, sigma_e):
-        super().__init__(keys=['g'])
+        super().__init__(keys=["g"])
         self.eigenvalues, self.eigenvectors = K_decomp(K)
         self.kernel_width = kernel_width
         self.sigma_e = sigma_e
+        scales = np.where(
+            self.eigenvalues <= 1e-8,
+            kernel_width,
+            sigma_e / np.sqrt(np.maximum(self.eigenvalues, 1e-8)),
+        )
+        self._step_matrix = np.ascontiguousarray(self.eigenvectors * scales[None, :], dtype=np.float64)
 
     def propose(self, params, rng):
-        g = params['g']
-        n = len(g)
-        coeff = rng.normal(0, 1, size=n)
+        g = params["g"]
+        coeff = rng.normal(0, 1, size=len(g))
         candidate = params.copy()
-        eps = np.zeros(n)
-        for i in range(n):
-            if self.eigenvalues[i] <= 1e-8:
-                eps += self.eigenvectors[:,i]*coeff[i]*self.kernel_width
-            else:
-                eps += self.eigenvectors[:,i]*coeff[i]*self.sigma_e/np.sqrt(self.eigenvalues[i])
-        candidate['g'] = g + eps
+        candidate["g"] = g + self._step_matrix @ coeff
         return candidate
+
 
 class Composite(Proposal):
     def __init__(self, proposals):
