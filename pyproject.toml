@@ -13,9 +13,8 @@ dependencies = [
     "matplotlib",
     "statsmodels",
     "tqdm",
-    "pickle",
-    "sklearn",
-    
+    "scikit-learn",
+    "numba",
 ]
 
 [tool.setuptools.packages.find]
