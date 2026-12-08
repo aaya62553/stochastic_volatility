@@ -10,8 +10,8 @@ from sv_spline.models import BasicSV, SemiparametricSV
 from sv_spline.diagnostics import *
 from sv_spline.spline import knots_gen
 
-N_WARMUP = 500
-N_ITER = 1000
+N_WARMUP = 1000
+N_ITER = 1500
 M = 1000
 SAVE_RESULTS = True
 SAVE_PATH = "results/simulation_single/"
@@ -96,6 +96,7 @@ if __name__ == "__main__":
         lam=0.01,
         initial_mean=initial_mean,
         initial_std=initial_std,
+        x=x
     )
     blocks_semi = [
         RandomWalk(keys=["alpha", "beta"], scale={"alpha": 0.0003, "beta": 0.01}),
