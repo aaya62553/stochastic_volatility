@@ -15,6 +15,11 @@ class SVModel(ABC):
         self.x = None if x is None else np.ascontiguousarray(x, dtype=np.float64)
         self.obs = obs
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "obs" not in self.__dict__:
+            self.obs = "gaussian"
+
     @abstractmethod
     def is_valid(self, params):
         pass
@@ -133,6 +138,13 @@ class SemiparametricSV(SVModel):
         self.initial_mean = initial_mean
         self.initial_std = initial_std
         self._cached_spline = None
+
+    def __setstate__(self, state):
+        super().__setstate__(state)
+        if "_solver_cache" not in self.__dict__:
+            self._solver_cache = build_spline_solver(self.knots)
+        if "_cached_spline" not in self.__dict__:
+            self._cached_spline = None
 
     def _get_spline(self, g):
         g_arr = np.asarray(g, dtype=np.float64)

@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.stats import norm, kstest
 from statsmodels.stats.diagnostic import acorr_ljungbox
 
-from sv_spline.data import split_data, get_y
+from sv_spline.data import split_data, get_y, load_data
 from sv_spline.pmmh import run_pmmh
 from sv_spline.proposals import RandomWalk, Composite, GProposal
 from sv_spline.models import BasicSV, SemiparametricSV
@@ -31,6 +31,14 @@ def load_asset(csv_path, column, start=None, end=None):
     df["Log Returns"] = np.log(df[column]).diff()
     return df.dropna().reset_index(drop=True)    # reset_index requis par split_data
 
+def load_bitcoin(csv_path, column=None, start=None, end=None):
+    df = load_data(csv_path)
+    df["Date"] = df["Date"].dt.tz_localize(None)
+    if start is not None:
+        df = df[df["Date"] >= pd.to_datetime(start)]
+    if end is not None:
+        df = df[df["Date"] <= pd.to_datetime(end)]
+    return df.reset_index(drop=True)
 
 def yearly_report(results, y_full, T_train, dates_test, rng):
     out = predictive_outputs(results, y_full, None, T_train, rng=rng)
@@ -50,24 +58,24 @@ def yearly_report(results, y_full, T_train, dates_test, rng):
 
 def run_asset_experiment(column, name, start=None, end=None,
                          split_date=None, train_size=0.8, student=False,
-                         csv_path=DATA_PATH, n_warmup=500, n_iter=1000, M=5000,
-                         K=6, lam=0.01, kernel_width=0.01, sigma_e=0.05,
+                         csv_path=DATA_PATH, loader=load_asset, out_root = "results/assets/", n_warmup=500, n_iter=1000, 
+                         M=5000, K=6, lam=0.01, kernel_width=0.01, sigma_e=0.05,
                          seed=42, resampling="systematic", steps=None, alpha_step_semi=0.0003,
                          log_sigma2_step_semi=0.05):
     """
     column     : colonne de l'actif dans le CSV (ex: 'Brent_USD_bbl')
-    name       : 'petrole' ou 'gaz' -> dossier results/simulation_<name>[_student]/
+    name       : 'petrole' ou 'gaz' -> dossier results/assets/simulation_<name>[_student]/
     start, end : bornes de dates (None = tout)
     split_date : date de séparation train/test (sinon train_size en proportion)
     student    : True -> erreur d'observation Student-t (paramètre log_nu)
     """
-    folder = f"results/simulation_{name}" + ("_student" if student else "") + "/"
+    folder = f"{out_root}simulation_{name}" + ("_student" if student else "") + "/"
     os.makedirs(folder, exist_ok=True)
     rng = np.random.default_rng(seed)
     obs_kw = {"obs": "student"} if student else {}
 
     # ---------- données ----------
-    df = load_asset(csv_path, column, start, end)
+    df = loader(csv_path, column, start, end)
     train_df, test_df = split_data(df, train_size=train_size, split_date=split_date)
     y = get_y(df); y_train = get_y(train_df)
     T_train = len(y_train)
@@ -163,6 +171,30 @@ CONFIGS = {
                            start="2017-10-23", end="2026-12-04", split_date="2023-01-01"),
     "gaz_student":    dict(column="TTF_EUR_MWh", name="gaz", student=True,
                            start="2017-10-23", end="2026-12-04", split_date="2023-01-01"),
+    "btc":            dict(column="price", name="btc", student=False, csv_path="data/btc-usd-max.csv",
+                        loader=load_bitcoin, start="2014-01-01", end=None, split_date="2021-01-01"),
+    "btc_student":    dict(column="price", name="btc", student=True,  csv_path="data/btc-usd-max.csv",
+                        loader=load_bitcoin, start="2014-01-01", end=None, split_date="2021-01-01"),
+
+
+    "petrole1":        dict(column="Brent_USD_bbl", name="petrole", student=False,
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                           start="2010-01-04", end="2026-12-04", split_date="2022-01-01"),
+    "petrole_student1": dict(column="Brent_USD_bbl", name="petrole", student=True,
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                           start="2010-01-04", end="2026-12-04", split_date="2022-01-01"),
+    "gaz1":            dict(column="TTF_EUR_MWh", name="gaz", student=False,
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                           start="2017-10-23", end="2026-12-04", split_date="2023-01-01"),
+    "gaz_student1":    dict(column="TTF_EUR_MWh", name="gaz", student=True,
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                           start="2017-10-23", end="2026-12-04", split_date="2023-01-01"),
+    "btc1":            dict(column="price", name="btc", student=False, csv_path="data/btc-usd-max.csv",
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                        loader=load_bitcoin, start="2014-01-01", end=None, split_date="2021-01-01"),
+    "btc_student1":    dict(column="price", name="btc", student=True,  csv_path="data/btc-usd-max.csv",
+                            out_root="results/assets1/", M=2500, n_warmup=3000, n_iter=5000,
+                        loader=load_bitcoin, start="2014-01-01", end=None, split_date="2021-01-01"),
 }
 
 if __name__ == "__main__":
