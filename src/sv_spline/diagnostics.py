@@ -260,3 +260,25 @@ def compare_oos(pmmh_results_basic, pmmh_results_semi, y_full, x_full, T_train, 
         }
     )
     return results
+
+
+def residual_diagnostics(pmmh_results, y_full, T_train, rng=None, lags=[5, 10, 20]):
+    """
+    Diagnostics on the standardised residuals z_t = Phi^-1(PIT_t), on train and test.
+    - var_z should be ~1 (volatility level), kurtosis_z ~0 (tails)
+    - LB_z2 / LB_abs_z : Ljung-Box p-values on z^2 and |z| (remaining volatility dependence)
+    - LB_z2_winsor     : same on z clipped at +-3 (is it driven by outliers?)
+    """
+    out = predictive_outputs(pmmh_results, y_full, None, T_train, rng=rng)
+    res = {}
+    for name, pit in [("train", out["pit_train"]), ("test", out["pit_test"])]:
+        z = norm.ppf(np.clip(pit, 1e-6, 1 - 1e-6))
+        res[name] = {
+            "mean_z": z.mean(),
+            "var_z": z.var(),
+            "kurtosis_z": pd.Series(z).kurt(),
+            "LB_z2": acorr_ljungbox(z**2, lags=lags)["lb_pvalue"].values,
+            "LB_abs_z": acorr_ljungbox(np.abs(z), lags=lags)["lb_pvalue"].values,
+            "LB_z2_winsor": acorr_ljungbox(np.clip(z, -3, 3) ** 2, lags=lags)["lb_pvalue"].values,
+        }
+    return res
