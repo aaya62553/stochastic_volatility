@@ -194,6 +194,165 @@ def _bootstrap_filter_nb(
     return np.sum(increments), increments, h, pit, False
 
 
+@njit(cache=True)
+def _init_noise_nb(T, M, seed):
+    np.random.seed(seed)
+    u_init = np.empty(M, dtype=np.float64)
+    for i in range(M):
+        u_init[i] = np.random.normal()
+    u_trans = np.empty((T, M), dtype=np.float64)
+    for t in range(T):
+        for i in range(M):
+            u_trans[t, i] = np.random.normal()
+    u_res = np.empty(T, dtype=np.float64)
+    for t in range(T):
+        u_res[t] = np.random.normal()
+    return u_init, u_trans, u_res
+
+
+@njit(cache=True, error_model="numpy")
+def _propose_noise_nb(u_init, u_trans, u_res, out_init, out_trans, out_res, rho, seed):
+    np.random.seed(seed)
+    s = math.sqrt(1.0 - rho * rho)
+    M = len(u_init)
+    T = len(u_res)
+    for i in range(M):
+        out_init[i] = rho * u_init[i] + s * np.random.normal()
+    for t in range(T):
+        out_res[t] = rho * u_res[t] + s * np.random.normal()
+        for i in range(M):
+            out_trans[t, i] = rho * u_trans[t, i] + s * np.random.normal()
+
+
+@njit(cache=True, error_model="numpy")
+def _bootstrap_filter_correlated_nb(
+    y_centered,
+    sigma,
+    initial_mean,
+    initial_std,
+    M,
+    is_linear,
+    mu,
+    phi,
+    knots,
+    a,
+    b,
+    c,
+    d,
+    left_val,
+    left_slope,
+    right_val,
+    right_slope,
+    is_student,
+    nu,
+    c_const,
+    u_init,
+    u_trans,
+    u_res,
+):
+    """
+    Correlated bootstrap filter (systematic resampling on sorted particles).
+    """
+    T = len(y_centered)
+    increments = np.zeros(T, dtype=np.float64)
+    h = np.zeros(T, dtype=np.float64)
+    pit = np.zeros(T, dtype=np.float64)
+
+    particles = np.empty(M, dtype=np.float64)
+    next_particles = np.empty(M, dtype=np.float64)
+    sorted_particles = np.empty(M, dtype=np.float64)
+    sorted_weights = np.empty(M, dtype=np.float64)
+    weights = np.empty(M, dtype=np.float64)
+    cdf = np.empty(M, dtype=np.float64)
+
+    for i in range(M):
+        particles[i] = initial_mean + initial_std * u_init[i]
+
+    inv_sqrt_nu_ratio = 1.0 / math.sqrt(nu / (nu - 2.0)) if is_student else 0.0
+    half_nu_plus_1 = 0.5 * (nu + 1.0) if is_student else 0.0
+    log_M = math.log(float(M))
+    inv_M = 1.0 / float(M)
+
+    for t in range(T):
+        y_t = y_centered[t]
+        max_weight = -np.inf
+        has_nan = False
+
+        for i in range(M):
+            eps_t = u_trans[t, i]
+            if is_linear:
+                p = mu + phi * (particles[i] - mu) + sigma * eps_t
+            else:
+                p = (
+                    eval_spline_scalar(
+                        particles[i], knots, a, b, c, d, left_val, left_slope, right_val, right_slope
+                    )
+                    + sigma * eps_t
+                )
+            particles[i] = p
+
+            if is_student:
+                s = math.exp(0.5 * p) * inv_sqrt_nu_ratio
+                res = y_t / s
+                w = c_const - math.log(s) - half_nu_plus_1 * math.log(1.0 + (res * res) / nu)
+            else:
+                w = -0.5 * _LOG_2PI - 0.5 * p - (y_t * y_t) / (2.0 * math.exp(p))
+
+            weights[i] = w
+            if math.isnan(w):
+                has_nan = True
+            elif w > max_weight:
+                max_weight = w
+
+        if has_nan or max_weight == -np.inf:
+            return -np.inf, increments, h, pit, True
+
+        sum_exp = 0.0
+        for i in range(M):
+            ew = math.exp(weights[i] - max_weight)
+            weights[i] = ew
+            sum_exp += ew
+
+        increments[t] = math.log(sum_exp) + max_weight - log_M
+
+        inv_sum_exp = 1.0 / sum_exp
+        h_t = 0.0
+        for i in range(M):
+            wn = weights[i] * inv_sum_exp
+            weights[i] = wn
+            h_t += particles[i] * wn
+        h[t] = h_t
+
+        # Tri des particules avant resampling systématique (clé du Correlated PMMH 1D)
+        idx = np.argsort(particles)
+        s_w = 0.0
+        for i in range(M):
+            k = idx[i]
+            sorted_particles[i] = particles[k]
+            sw = weights[k]
+            sorted_weights[i] = sw
+            s_w += sw
+            cdf[i] = s_w
+        cdf[M - 1] = 1.0
+
+        u0 = 0.5 * (1.0 + math.erf(u_res[t] * _INV_SQRT2))
+        if u0 >= 1.0:
+            u0 = 1.0 - 1e-12
+        elif u0 < 0.0:
+            u0 = 0.0
+
+        j = 0
+        for i in range(M):
+            u = (u0 + i) * inv_M
+            while j < M - 1 and cdf[j] < u:
+                j += 1
+            next_particles[i] = sorted_particles[j]
+
+        particles, next_particles = next_particles, particles
+
+    return np.sum(increments), increments, h, pit, False
+
+
 def bootstrap_filter(
     y_centered,
     sigma,
@@ -205,6 +364,7 @@ def bootstrap_filter(
     resampling="multinomial",
     rng=None,
     compute_pit=True,
+    noise=None,
 ):
     """
     Bootstrap particle filter.
@@ -242,6 +402,18 @@ def bootstrap_filter(
             mu = phi = 0.0
             knots, a, b, c, d = m_h.knots, m_h.a, m_h.b, m_h.c, m_h.d
             lv, ls, rv, rs = float(m_h.left_value), float(m_h.left_slope), float(m_h.right_value), float(m_h.right_slope)
+
+
+        if noise is not None:
+            u_init, u_trans, u_res = noise
+            ll, increments, h, pit, failed = _bootstrap_filter_correlated_nb(
+                y_arr, float(sigma), float(initial_mean), float(initial_std), int(M),
+                is_linear, mu, phi, knots, a, b, c, d, lv, ls, rv, rs,
+                is_student, nu_f, c_const, u_init, u_trans, u_res,
+            )
+            if failed:
+                return -np.inf, increments, h, pit
+            return float(ll), increments, h, pit
 
         ll, increments, h, pit, failed = _bootstrap_filter_nb(
             y_arr,

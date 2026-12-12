@@ -66,7 +66,7 @@ class SVModel(ABC):
         nu = 2.0 + math.exp(log_nu)
         return log_nu + math.log(nu) - 0.1 * nu - _TWO_LOG_10
 
-    def log_likelihood(self, params, M, rng, resampling="multinomial", y_centered=None):
+    def log_likelihood(self, params, M, rng, resampling="multinomial", y_centered=None, noise=None):
         if not self.is_valid(params):
             return -np.inf
         if y_centered is None:
@@ -76,11 +76,11 @@ class SVModel(ABC):
         m_h = self.transition(params)
         initial_mean, initial_std = self.initial_distribution(params)
         log_likelihood, _, _, _ = bootstrap_filter(
-            y_centered, sigma, initial_mean, initial_std, m_h, M, nu=nu, resampling=resampling, rng=rng, compute_pit=False
+            y_centered, sigma, initial_mean, initial_std, m_h, M, nu=nu, resampling=resampling, rng=rng, compute_pit=False, noise=noise
         )
         return log_likelihood
 
-    def run_filter(self, params, M, rng, resampling="multinomial", y=None, x=None, compute_pit=True):
+    def run_filter(self, params, M, rng, resampling="multinomial", y=None, x=None, compute_pit=True, noise=None):
         y_centered = self.compute_y_centered(params, y=y, x=x)
         sigma = self.sigma(params)
         nu = self.nu(params)
@@ -97,6 +97,7 @@ class SVModel(ABC):
             resampling=resampling,
             rng=rng,
             compute_pit=compute_pit,
+            noise=noise,
         )
         return log_likelihood, increments, h, pit
 
