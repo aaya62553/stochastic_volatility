@@ -175,9 +175,26 @@ python experiments/simulation_single.py          # simulated data, basic vs semi
 python experiments/simulation_bitcoin.py         # Bitcoin, Gaussian noise
 python experiments/simulation_bitcoin_student.py # Bitcoin, Student-t noise
 python experiments/sensitivity_bitcoin.py        # grid over K and lambda (needs simulation_bitcoin first)
+python experiments/simulation_assets.py          # Bitcoin, Brent oil, TTF gas x Gaussian/Student-t (12 fits)
+python experiments/simulation_assets.py _corr    # same with correlated PMMH (other variants: 1, _adapt, _corr_adapt)
+python experiments/paper_table1.py               # replication of Wang & Lou, Table 1 (phi from 0.7 to 0.95)
+python experiments/paper_table2.py --n-jobs 4    # replication of Table 2 (100 simulated datasets)
+python experiments/paper_bitcoin.py              # replication of Tables 3-4 and Figures 2-4 (Bitcoin)
 ```
 
 Each script saves its plots, an `oos_comparison.csv` table and a `.pkl` with the full PMMH output in `results/<experiment>/`. The main settings (number of particles `M`, warm-up and iterations, number of knots `K`, `lam`, step sizes) are defined at the top of each script.
+
+### Notebooks
+
+The notebooks read the saved results; they do not re-run the long experiments (except `pgibbs.ipynb`, see below). Run them from `notebooks/` after the corresponding scripts.
+
+| Notebook | What you will find |
+|---|---|
+| `final_results_sv_spline.ipynb` | **Start here.** Main analysis of the project: role of each parameter, detailed Bitcoin study (convergence, $m_h$, out-of-sample tests, why the PIT² test fails, sensitivity to $K$ and $\lambda$), then the 12 fits (3 assets × Gaussian/Student × basic/spline). Log-score gaps with their noise band, calibration tests, acceptance rates and ESS, and robustness of the conclusions across the sampler variants (`assets`, `assets1`, `assets_corr`, `assets_corr_adapt`). |
+| `results_sv_spline.ipynb` | Earlier version of the notebook above, on the `results/assets/` runs only. Also checks whether the fitted spline really departs from a straight line, and how the residual variance drifts year by year. |
+| `paper_comparison.ipynb` | Our numbers next to Wang & Lou (2023): Table 1 (several $\phi$), Table 2 (100 replications), Tables 3-4 on Bitcoin, and the variability of the particle filter. |
+| `pgibbs.ipynb` | Particle Gibbs (conditional SMC with ancestor sampling, `src/sv_spline/pgibbs.py`) for the basic SV model, as a cross-check of PMMH. Coverage test on simulated data, convergence from far starting points, same parameters and same out-of-sample score as PMMH on the 3 assets, and mixing (autocorrelation, time per iteration). Its runs are cached in `results/pgibbs/`. |
+| `correlated_pmmh_adapt.ipynb` | Small utility notebook: chooses the correlation $\rho$ of correlated PMMH (spread of the log-likelihood change for several $\rho$), and compares acceptance rates and ESS across the sampler variants. |
 
 ### Minimal example
 
@@ -205,22 +222,32 @@ print(posterior_params(res))
 ```
 stochastic_volatility/
 ├── pyproject.toml
-├── semi-parametric-stoch-vol.pdf   # report
 ├── src/sv_spline/
 │   ├── spline.py        # knots, Q, R, K_ncs, spline evaluation, edge slopes
 │   ├── transitions.py   # m_h functions: AR(1) line, true m_h of the DGP
 │   ├── filter.py        # bootstrap filter (Numba), resampling methods
 │   ├── models.py        # basic SV, semiparametric SV (Gaussian or Student-t noise)
-│   ├── proposals.py     # random walk, g proposal, composite blocks
-│   ├── pmmh.py          # generic PMMH sampler
+│   ├── proposals.py     # random walk, g proposal, composite blocks (optionally adaptive)
+│   ├── pmmh.py          # generic PMMH sampler (optionally correlated, rho > 0)
+│   ├── pgibbs.py        # Particle Gibbs (conditional SMC + ancestor sampling), basic SV
 │   ├── simulation.py    # DGP
 │   ├── data.py          # Bitcoin loading, returns, train/test split
 │   └── diagnostics.py   # acceptance rates, traces, PIT, Ljung-Box, IMSE, OOS comparison
-├── experiments/         # one script per experiment
-├── notebooks/           # exploration and figures only
-├── analysis.ipynb
-├── data/                # Bitcoin prices
-└── results/             # figures, tables and saved PMMH runs
+├── experiments/
+│   ├── simulation_single.py, simulation_bitcoin.py, simulation_bitcoin_student.py
+│   ├── sensitivity_bitcoin.py      # K x lambda grid
+│   ├── simulation_assets.py        # Bitcoin / oil / gas, Gaussian and Student-t, sampler variants
+│   └── paper_table1.py, paper_table2.py, paper_bitcoin.py   # replication of Wang & Lou
+├── notebooks/           # analysis of the saved results (see "Notebooks" above)
+├── data/
+│   ├── btc-usd-max.csv                # Bitcoin prices
+│   └── historique_ttf_brent_daily.csv # Brent oil (USD/bbl) and TTF gas (EUR/MWh)
+└── results/
+    ├── simulation_single/, simulation_bitcoin/, simulation_bitcoin_student/
+    ├── assets/, assets1/, assets_corr/, assets_corr_adapt/   # 12 fits per sampler variant
+    ├── paper_table1/, paper_table2/, paper_bitcoin/          # replication of the paper
+    ├── pgibbs/                                               # Particle Gibbs chains
+    └── sensitivity_bitcoin.csv, oos_all_runs.csv, summary_all_runs.csv
 ```
 
 ## References
